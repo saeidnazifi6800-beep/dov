@@ -1,0 +1,75 @@
+name: SmsGuard Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      # اگر سورس مستقیم در ریشه است همان را می‌سازد؛ وگرنه جدیدترین فایل ZIP ریشه (با هر نام) را استخراج می‌کند.
+      - name: Locate source
+        run: |
+          if [ -f settings.gradle.kts ] && [ -f app/build.gradle.kts ]; then
+            echo "SRC=." >> "$GITHUB_ENV"
+          else
+            ZIP=$(ls -t *.zip 2>/dev/null | head -n 1)
+            test -n "$ZIP" || { echo "هیچ فایل ZIP در ریشهٔ مخزن پیدا نشد"; exit 1; }
+            echo "Using $ZIP"
+            rm -rf source && mkdir -p source
+            unzip -oq "$ZIP" -d source
+            test -f source/settings.gradle.kts
+            test -f source/app/build.gradle.kts
+            echo "SRC=source" >> "$GITHUB_ENV"
+          fi
+
+      # تست‌های واحد فیلتر؛ شکست آن‌ها مانع ساخت APK نمی‌شود ولی در لاگ دیده می‌شود
+      - name: Unit tests
+        continue-on-error: true
+        run: gradle -p "$SRC" --no-daemon testDebugUnitTest
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-report
+          path: ${{ env.SRC }}/app/build/reports/tests/testDebugUnitTest
+          if-no-files-found: ignore
+
+      - name: Build APK
+        run: gradle -p "$SRC" --no-daemon clean assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmsGuard-debug-apk
+          path: ${{ env.SRC }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
