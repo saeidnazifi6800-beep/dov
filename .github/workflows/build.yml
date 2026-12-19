@@ -1,18 +1,25 @@
-name: SmsGuard Build
+
+name: SmsGuard 4.2 Build
 
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Checkout
+      - name: Checkout Source
         uses: actions/checkout@v4
 
-      - name: Setup Java
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -20,56 +27,36 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
-        with:
-          packages: ''
 
-      - name: Install Android SDK packages
+      - name: Install Android SDK
         run: |
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-34" \
             "build-tools;34.0.0"
 
-      - name: Setup Gradle
+      - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      # اگر سورس مستقیم در ریشه است همان را می‌سازد؛ وگرنه جدیدترین فایل ZIP ریشه (با هر نام) را استخراج می‌کند.
-      - name: Locate source
+      - name: Check Project
         run: |
-          if [ -f settings.gradle.kts ] && [ -f app/build.gradle.kts ]; then
-            echo "SRC=." >> "$GITHUB_ENV"
-          else
-            ZIP=$(ls -t *.zip 2>/dev/null | head -n 1)
-            test -n "$ZIP" || { echo "هیچ فایل ZIP در ریشهٔ مخزن پیدا نشد"; exit 1; }
-            echo "Using $ZIP"
-            rm -rf source && mkdir -p source
-            unzip -oq "$ZIP" -d source
-            test -f source/settings.gradle.kts
-            test -f source/app/build.gradle.kts
-            echo "SRC=source" >> "$GITHUB_ENV"
-          fi
+          test -f settings.gradle.kts
+          test -f app/build.gradle.kts
+          test -f app/debug.keystore
 
-      # تست‌های واحد فیلتر؛ شکست آن‌ها مانع ساخت APK نمی‌شود ولی در لاگ دیده می‌شود
-      - name: Unit tests
+      - name: Run Unit Tests
         continue-on-error: true
-        run: gradle -p "$SRC" --no-daemon testDebugUnitTest
-
-      - name: Upload test report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: unit-test-report
-          path: ${{ env.SRC }}/app/build/reports/tests/testDebugUnitTest
-          if-no-files-found: ignore
+        run: gradle --no-daemon testDebugUnitTest
 
       - name: Build APK
-        run: gradle -p "$SRC" --no-daemon clean assembleDebug
+        run: gradle --no-daemon clean assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: SmsGuard-debug-apk
-          path: ${{ env.SRC }}/app/build/outputs/apk/debug/app-debug.apk
+          name: SmsGuard-4.2-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 30
