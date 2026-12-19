@@ -1,12 +1,9 @@
-
-name: SmsGuard 4.2 Build
+name: SmsGuard 4.3 APK
 
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
+    branches: [main]
 
 permissions:
   contents: read
@@ -14,6 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout
@@ -26,7 +24,7 @@ jobs:
           java-version: '17'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@v3
 
       - name: Install Android SDK
         run: |
@@ -35,64 +33,49 @@ jobs:
             "platforms;android-34" \
             "build-tools;34.0.0"
 
-      - name: Setup Gradle 8.9
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Find Project
-        shell: bash
+      - name: Find project
         run: |
-          SRC=""
+          SRC=.
 
-          while IFS= read -r -d '' FILE; do
-            DIR=$(dirname "$FILE")
-            if [ -f "$DIR/app/build.gradle.kts" ]; then
-              SRC="$DIR"
-              break
-            fi
-          done < <(find . -name settings.gradle.kts \
-            -not -path './.git/*' -print0)
-
-          if [ -z "$SRC" ]; then
-            ZIP=$(find . -maxdepth 4 -type f \
-              -iname '*.zip' | head -n 1)
-
-            if [ -z "$ZIP" ]; then
-              echo "ERROR: Project not found"
-              exit 1
-            fi
-
-            mkdir -p "$RUNNER_TEMP/smsguard"
-            unzip -oq "$ZIP" -d "$RUNNER_TEMP/smsguard"
-
-            while IFS= read -r -d '' FILE; do
-              DIR=$(dirname "$FILE")
-              if [ -f "$DIR/app/build.gradle.kts" ]; then
-                SRC="$DIR"
-                break
-              fi
-            done < <(find "$RUNNER_TEMP/smsguard" \
-              -name settings.gradle.kts -print0)
+          if [[ ! -f settings.gradle.kts ]]; then
+            SRC="$RUNNER_TEMP/smsguard"
+            unzip -q SmsGuard_4_3.zip -d "$SRC"
           fi
 
-          if [ -z "$SRC" ]; then
-            echo "ERROR: Gradle project not found"
-            exit 1
-          fi
+          test -f "$SRC/settings.gradle.kts"
+          test -f "$SRC/app/build.gradle.kts"
 
-          echo "PROJECT_PATH=$(realpath "$SRC")" >> "$GITHUB_ENV"
-          echo "Project found: $SRC"
+          echo "SRC=$SRC" >> "$GITHUB_ENV"
 
-      - name: Build APK
+      - name: Build Debug APK
         run: |
-          gradle -p "$PROJECT_PATH" \
-            --no-daemon clean assembleDebug
+          gradle -p "$SRC" \
+            --no-daemon \
+            --stacktrace \
+            :app:assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: SmsGuard-4.2-APK
-          path: ${{ env.PROJECT_PATH }}/app/build/outputs/apk/debug/app-debug.apk
+          name: SmsGuard-4.3-debug
+          path: ${{ env.SRC }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 30
+
+      - name: Run Unit Tests
+        run: |
+          gradle -p "$SRC" \
+            --no-daemon \
+            :app:testDebugUnitTest
+
+      - name: Upload Test Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: ${{ env.SRC }}/app/build/reports/tests/testDebugUnitTest
+          if-no-files-found: ignore
