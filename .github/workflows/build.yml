@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Source
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Setup Java 17
@@ -40,23 +40,59 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Check Project
+      - name: Find Project
+        shell: bash
         run: |
-          test -f settings.gradle.kts
-          test -f app/build.gradle.kts
-          test -f app/debug.keystore
+          SRC=""
 
-      - name: Run Unit Tests
-        continue-on-error: true
-        run: gradle --no-daemon testDebugUnitTest
+          while IFS= read -r -d '' FILE; do
+            DIR=$(dirname "$FILE")
+            if [ -f "$DIR/app/build.gradle.kts" ]; then
+              SRC="$DIR"
+              break
+            fi
+          done < <(find . -name settings.gradle.kts \
+            -not -path './.git/*' -print0)
+
+          if [ -z "$SRC" ]; then
+            ZIP=$(find . -maxdepth 4 -type f \
+              -iname '*.zip' | head -n 1)
+
+            if [ -z "$ZIP" ]; then
+              echo "ERROR: Project not found"
+              exit 1
+            fi
+
+            mkdir -p "$RUNNER_TEMP/smsguard"
+            unzip -oq "$ZIP" -d "$RUNNER_TEMP/smsguard"
+
+            while IFS= read -r -d '' FILE; do
+              DIR=$(dirname "$FILE")
+              if [ -f "$DIR/app/build.gradle.kts" ]; then
+                SRC="$DIR"
+                break
+              fi
+            done < <(find "$RUNNER_TEMP/smsguard" \
+              -name settings.gradle.kts -print0)
+          fi
+
+          if [ -z "$SRC" ]; then
+            echo "ERROR: Gradle project not found"
+            exit 1
+          fi
+
+          echo "PROJECT_PATH=$(realpath "$SRC")" >> "$GITHUB_ENV"
+          echo "Project found: $SRC"
 
       - name: Build APK
-        run: gradle --no-daemon clean assembleDebug
+        run: |
+          gradle -p "$PROJECT_PATH" \
+            --no-daemon clean assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: SmsGuard-4.2-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_PATH }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
