@@ -1,4 +1,4 @@
-name: SmsGuard 4.3 APK
+name: SmsGuard 5.0 APK
 on:
   workflow_dispatch:
   push:
@@ -24,9 +24,9 @@ jobs:
       - name: Find project
         run: |
           SRC=.
-          if [[ ! -f settings.gradle.kts ]]; then
+          if [[ -f SmsGuard_5_0.zip ]]; then
             SRC="$RUNNER_TEMP/smsguard"
-            unzip -q SmsGuard_4_3.zip -d "$SRC"
+            unzip -q SmsGuard_5_0.zip -d "$SRC"
           fi
           test -f "$SRC/settings.gradle.kts"
           test -f "$SRC/app/build.gradle.kts"
@@ -35,7 +35,7 @@ jobs:
         run: gradle -p "$SRC" --no-daemon --stacktrace :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: SmsGuard-4.3-debug
+          name: SmsGuard-5.0-debug
           path: ${{ env.SRC }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
       - name: Unit tests
